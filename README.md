@@ -20,8 +20,3 @@ This assessment uses simulated data in R (`set.seed(2026)`) to study:
 
 No real-world dataset was used, so there are no external data sources.
 
-## How to Run
-
-1. Open `APM1110_FA9_Ingaran_LordArvin.Rmd` in RStudio.
-2. Make sure the `knitr` and `MASS` packages are installed (`install.packages("knitr")`; `MASS` comes with R).
-3. Click **Knit** to produce the HTML output.
