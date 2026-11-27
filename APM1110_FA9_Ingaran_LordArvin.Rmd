@@ -1,0 +1,397 @@
+---
+title: "Probability & Probability Distribution"
+output:
+  html_document:
+    df_print: paged
+date: ''
+---
+# Formative Assessment 3
+
+**Name:** INGARAN, LORD ARVIN C.
+
+**Section:** APM110 - SECTION 2
+
+**Github Link:** https://github.com/arvincunanan152-stack/FA9_Conditional_Distributions
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE,
+                      fig.align = "center", fig.width = 7, fig.height = 4.5)
+library(knitr)
+library(MASS)   # for kde2d (2D density estimate)
+```
+
+# 1. Introduction
+
+This is my report for APM1110 Formative Assessment 9. The goal is to apply the ideas from Module 7 (stochastic independence, sums of independent random variables, and conditional distributions) using R. Everything here is done with **simulated data**, so each variable has a known distribution and I can compare my simulation results with the theory. I used `set.seed()` so the results can be reproduced.
+
+The report has four parts:
+
+1. Stochastic independence
+2. Sums of independent random variables
+3. Conditional distributions (discrete case)
+4. Conditional distributions (continuous case)
+
+# 2. Simulation Design
+
+No real dataset was used, so there are no external references. All data are generated with R's random number functions. The table below summarizes the simulation setup for each part.
+
+| Part | Variables | Distribution / Setup |
+|------|-----------|----------------------|
+| 1 | $X_1$ = number of heads in 3 coin tosses, $Y_1$ = roll of a fair die | $X_1 \sim \text{Binomial}(3, 0.5)$, $Y_1 \sim \text{Uniform}\{1,\dots,6\}$, generated separately |
+| 2 | $X \sim \text{Exponential}(\text{rate}=0.5)$, $Y \sim \text{Gamma}(\text{shape}=3, \text{rate}=1)$ | Independent, 10,000 observations each |
+| 3 | $Y_3$ = study level (1 = low, 2 = medium, 3 = high), $X_3$ = quiz score band (1 to 4) | $Y_3$ is generated first, then $X_3$ is generated from probabilities that depend on $Y_3$ |
+| 4 | $Y_4$ = weekly study hours, $X_4$ = exam score | $Y_4 \sim N(6, 2^2)$, $X_4 = 55 + 4(Y_4 - 6) + \epsilon$, $\epsilon \sim N(0, 6^2)$ |
+
+```{r seed}
+set.seed(2026)
+```
+
+# 3. Stochastic Independence
+
+## 3a. Description of the variables
+
+* $X_1$ is the number of heads in 3 tosses of a fair coin. It is generated with `rbinom(n, 3, 0.5)` and takes values 0, 1, 2, 3.
+* $Y_1$ is the result of rolling a fair six-sided die. It is generated with `sample(1:6, n, replace = TRUE)` and takes values 1 to 6.
+
+Each pair $(X_1, Y_1)$ comes from a separate coin experiment and a separate die roll, so I expect them to be independent. I generated 10,000 pairs.
+
+```{r p1-data}
+n1 <- 10000
+X1 <- rbinom(n1, size = 3, prob = 0.5)
+Y1 <- sample(1:6, n1, replace = TRUE)
+head(data.frame(X1, Y1))
+```
+
+## 3b. Relationship between the two variables
+
+First, the joint relative frequency table (this estimates the joint pmf) and a bar plot.
+
+```{r p1-joint}
+joint1 <- table(X1, Y1) / n1
+kable(round(addmargins(joint1), 4),
+      caption = "Table 1. Estimated joint pmf of X1 and Y1 with marginals (row and column sums).")
+```
+
+```{r p1-plot, fig.cap="Figure 1. Estimated joint pmf of X1 (colors) and Y1 (x-axis)."}
+barplot(joint1, beside = TRUE, legend.text = paste("X1 =", rownames(joint1)),
+        args.legend = list(x = "topright", cex = 0.7),
+        xlab = "Y1 (die roll)", ylab = "Estimated P(X1 = x, Y1 = y)",
+        col = c("lightblue", "lightgreen", "khaki", "salmon"))
+```
+
+I also computed the correlation as a numerical check:
+
+```{r p1-cor}
+r1 <- cor(X1, Y1)
+r1
+```
+
+The sample correlation is `r round(r1, 4)`, which is very close to 0.
+
+## 3c. Are the variables independent?
+
+If $X_1$ and $Y_1$ are independent, the joint pmf should equal the product of the marginal pmfs for every pair $(x, y)$. So I computed the marginals, multiplied them, and compared the result to the joint table.
+
+```{r p1-marg}
+px1 <- rowSums(joint1)
+py1 <- colSums(joint1)
+
+prod1 <- outer(px1, py1)   # fX(x) * fY(y)
+dimnames(prod1) <- dimnames(joint1)
+
+kable(round(prod1, 4),
+      caption = "Table 2. Product of the marginals fX(x) * fY(y).")
+
+diff1 <- joint1 - prod1
+kable(round(diff1, 4),
+      caption = "Table 3. Difference: joint pmf minus product of marginals.")
+
+max_diff <- max(abs(diff1))
+max_diff
+```
+
+I also ran a chi-square test of independence.
+
+```{r p1-chisq}
+chi1 <- chisq.test(table(X1, Y1))
+chi1
+```
+
+## 3d. Discussion (factorization criterion)
+
+The factorization criterion says $X$ and $Y$ are independent if and only if
+
+$$f_{X,Y}(x,y) = f_X(x) f_Y(y) \quad \text{for all } (x,y).$$
+
+In Table 3, the largest difference between the joint pmf and the product of marginals is only `r round(max_diff, 4)`. This is very small, and it is what we would expect from sampling variation, since we only have 10,000 observations and not the whole population. The chi-square test gives a p-value of `r round(chi1$p.value, 4)`. If this is greater than 0.05, we do not reject the null hypothesis of independence, so there is no evidence against independence. Together with a correlation near 0, the data support treating $X_1$ and $Y_1$ as independent, which matches how they were generated.
+
+Note: the true joint pmf factors exactly (for example, $P(X_1 = 0, Y_1 = 1) = 0.125 \times 1/6$), but a simulated sample will never match it perfectly. Also, a correlation of 0 alone does not prove independence; that is why I checked the full factorization too.
+
+# 4. Sums of Independent Random Variables
+
+## 4a. Distributions and parameters
+
+* $X \sim \text{Exponential}(\lambda = 0.5)$. Theory: $E(X) = 1/\lambda = 2$ and $Var(X) = 1/\lambda^2 = 4$.
+* $Y \sim \text{Gamma}(\alpha = 3, \beta = 1)$ (shape 3, rate 1). Theory: $E(Y) = \alpha/\beta = 3$ and $Var(Y) = \alpha/\beta^2 = 3$.
+
+$X$ and $Y$ are independent.
+
+## 4b. Generating the observations
+
+I generated 10,000 observations from each distribution with separate calls to the random number generators, so they are independent.
+
+```{r p2-gen}
+set.seed(2026)
+n2 <- 10000
+X <- rexp(n2, rate = 0.5)
+Y <- rgamma(n2, shape = 3, rate = 1)
+
+cor(X, Y)   # should be close to 0 because they were generated independently
+```
+
+## 4c. The random variable S = X + Y
+
+```{r p2-S}
+S <- X + Y
+summary(S)
+```
+
+```{r p2-hist, fig.cap="Figure 2. Histogram of S = X + Y (10,000 simulated values)."}
+hist(S, breaks = 40, freq = FALSE, col = "lightblue", border = "white",
+     main = "Distribution of S = X + Y", xlab = "S")
+abline(v = mean(S), col = "red", lwd = 2, lty = 2)
+legend("topright", legend = "Sample mean of S", col = "red", lty = 2, lwd = 2, cex = 0.8)
+```
+
+The histogram of $S$ is right-skewed with a single peak and a long right tail. This makes sense because both $X$ and $Y$ are right-skewed and non-negative, so $S$ can only be positive.
+
+## 4d. Theoretical vs. simulated mean and variance
+
+For independent random variables:
+
+$$E(S) = E(X) + E(Y), \qquad Var(S) = Var(X) + Var(Y).$$
+
+(The variance rule needs independence, because in general $Var(X+Y) = Var(X) + Var(Y) + 2Cov(X,Y)$ and $Cov(X,Y) = 0$ when they are independent.)
+
+```{r p2-compare}
+comparison <- data.frame(
+  Quantity = c("E(S)", "Var(S)"),
+  Theoretical = c(2 + 3, 4 + 3),
+  Simulated = c(mean(S), var(S))
+)
+comparison$Difference <- comparison$Simulated - comparison$Theoretical
+kable(comparison, digits = 4,
+      caption = "Table 4. Theoretical vs. simulated mean and variance of S.")
+
+# extra check: the pieces
+kable(data.frame(
+  Quantity = c("Var(X) + Var(Y) (simulated)", "Var(S) (simulated)", "2*Cov(X,Y) (simulated)"),
+  Value = c(var(X) + var(Y), var(S), 2 * cov(X, Y))
+), digits = 4, caption = "Table 5. Variance decomposition check.")
+```
+
+The theoretical values are $E(S) = 5$ and $Var(S) = 7$. The simulated mean is `r round(mean(S), 4)` and the simulated variance is `r round(var(S), 4)`, both very close to the theoretical values. Table 5 shows that the covariance term is almost 0, so $Var(S) \approx Var(X) + Var(Y)$. The small differences are due to random sampling. So the simulation supports the properties of sums of independent random variables.
+
+# 5. Conditional Distributions: Discrete Case
+
+## 5a. Joint probability distribution
+
+For this part I made two **dependent** discrete variables:
+
+* $Y_3$ = study level: 1 (low), 2 (medium), 3 (high), with probabilities 0.30, 0.45, 0.25.
+* $X_3$ = quiz score band, from 1 (lowest) to 4 (highest). The probabilities of $X_3$ depend on the study level (students who study more tend to be in higher bands).
+
+```{r p3-gen}
+set.seed(2026)
+n3 <- 5000
+
+Y3 <- sample(1:3, n3, replace = TRUE, prob = c(0.30, 0.45, 0.25))
+
+# rows = study level y, columns = quiz band x
+P <- rbind(c(0.40, 0.35, 0.20, 0.05),
+           c(0.15, 0.35, 0.35, 0.15),
+           c(0.05, 0.15, 0.35, 0.45))
+
+X3 <- sapply(Y3, function(y) sample(1:4, 1, prob = P[y, ]))
+
+joint3 <- table(X3, Y3) / n3
+kable(round(joint3, 4),
+      caption = "Table 6. Joint pmf of X3 (rows, quiz band) and Y3 (columns, study level).")
+```
+
+## 5b. Marginal distributions
+
+```{r p3-marg}
+px3 <- rowSums(joint3)   # marginal of X3
+py3 <- colSums(joint3)   # marginal of Y3
+
+kable(data.frame(x = names(px3), P_X = round(as.numeric(px3), 4)),
+      caption = "Table 7. Marginal pmf of X3 (quiz band).")
+kable(data.frame(y = names(py3), P_Y = round(as.numeric(py3), 4)),
+      caption = "Table 8. Marginal pmf of Y3 (study level).")
+```
+
+Each marginal is the sum of the joint probabilities across the other variable, for example $f_X(x) = \sum_y f_{X,Y}(x,y)$.
+
+## 5c. Conditional distribution of X given Y = y
+
+The conditional pmf is
+
+$$f_{X|Y}(x|y) = \frac{f_{X,Y}(x,y)}{f_Y(y)}.$$
+
+I computed it for every value of $y$ (each column of the joint table divided by its column total), and then focused on $Y = 3$ (high study level).
+
+```{r p3-cond}
+cond3 <- prop.table(joint3, margin = 2)   # each column sums to 1
+kable(round(cond3, 4),
+      caption = "Table 9. Conditional pmf of X3 given Y3 = y (each column sums to 1).")
+
+# Y = 3 by hand, to show the formula
+cond_y3 <- joint3[, "3"] / py3["3"]
+round(cond_y3, 4)
+sum(cond_y3)   # check it adds up to 1
+
+# conditional means
+x_vals <- 1:4
+E_X <- sum(x_vals * px3)
+E_X_given <- apply(cond3, 2, function(p) sum(x_vals * p))
+kable(data.frame(Condition = c("None (marginal)", "Y = 1", "Y = 2", "Y = 3"),
+                 Mean_of_X = c(E_X, E_X_given)),
+      digits = 3, caption = "Table 10. Mean of X3, unconditional and conditional on Y3.")
+```
+
+```{r p3-plot, fig.cap="Figure 3. Marginal pmf of X3 compared with the conditional pmf of X3 given Y3 = 1 and Y3 = 3."}
+compare3 <- rbind("Marginal" = px3,
+                  "Given Y = 1" = cond3[, "1"],
+                  "Given Y = 3" = cond3[, "3"])
+barplot(compare3, beside = TRUE, col = c("gray70", "salmon", "steelblue"),
+        xlab = "Quiz band (X3)", ylab = "Probability",
+        legend.text = rownames(compare3), args.legend = list(x = "top", cex = 0.8))
+```
+
+## 5d. Interpretation
+
+The conditional distribution of $X_3$ changes a lot depending on the value of $Y_3$. Given $Y_3 = 1$ (low study level), most of the probability is on the low bands (band 1 has probability `r round(cond3["1","1"], 3)`) and the mean band is only `r round(E_X_given[1], 2)`. Given $Y_3 = 3$ (high study level), the probability shifts to the high bands (band 4 has probability `r round(cond3["4","3"], 3)`) and the mean band is `r round(E_X_given[3], 2)`. The unconditional mean is `r round(E_X, 2)`.
+
+Since $f_{X|Y}(x|y)$ is not the same as $f_X(x)$ for different $y$, the variables are **not independent**. If they were independent, every column of Table 9 would be about the same as the marginal pmf of $X_3$, which is clearly not the case here. This is different from Part 1, where conditioning on the die roll would not change the distribution of the coin heads.
+
+# 6. Conditional Distributions: Continuous Case
+
+## 6a. The two continuous variables
+
+* $Y_4$ = weekly study hours, $Y_4 \sim N(6, 2^2)$.
+* $X_4$ = exam score, generated as $X_4 = 55 + 4(Y_4 - 6) + \epsilon$ with $\epsilon \sim N(0, 6^2)$ independent of $Y_4$.
+
+So the exam score goes up by about 4 points for every extra hour of study, plus random noise. From theory, $X_4$ should have mean 55 and variance $4^2 \cdot 4 + 36 = 100$ (so sd = 10), and the correlation between $X_4$ and $Y_4$ should be $16/(10 \cdot 2) = 0.8$.
+
+```{r p4-gen}
+set.seed(2026)
+n4 <- 5000
+Y4 <- rnorm(n4, mean = 6, sd = 2)
+X4 <- 55 + 4 * (Y4 - 6) + rnorm(n4, mean = 0, sd = 6)
+
+dat4 <- data.frame(X4, Y4)
+kable(data.frame(
+  Variable = c("X4 (exam score)", "Y4 (study hours)"),
+  Mean = c(mean(X4), mean(Y4)),
+  SD = c(sd(X4), sd(Y4)),
+  Min = c(min(X4), min(Y4)),
+  Max = c(max(X4), max(Y4))
+), digits = 3, caption = "Table 11. Summary of the simulated continuous variables.")
+
+cor(X4, Y4)
+```
+
+The sample means, standard deviations, and correlation are close to the theoretical values (55, 10, and 0.8 for $X_4$ and the correlation).
+
+## 6b. Marginal and joint distributions
+
+```{r p4-marg, fig.width=9, fig.height=4, fig.cap="Figure 4. Estimated marginal distributions of X4 (left) and Y4 (right) with the theoretical normal curves."}
+par(mfrow = c(1, 2))
+hist(X4, breaks = 30, freq = FALSE, col = "lightblue", border = "white",
+     main = "Marginal of X4 (exam score)", xlab = "X4")
+curve(dnorm(x, 55, 10), add = TRUE, col = "red", lwd = 2)
+
+hist(Y4, breaks = 30, freq = FALSE, col = "lightgreen", border = "white",
+     main = "Marginal of Y4 (study hours)", xlab = "Y4")
+curve(dnorm(x, 6, 2), add = TRUE, col = "red", lwd = 2)
+par(mfrow = c(1, 1))
+```
+
+```{r p4-joint, fig.width=9, fig.height=4.5, fig.cap="Figure 5. Joint distribution of (Y4, X4): scatterplot (left) and estimated joint density contours (right)."}
+par(mfrow = c(1, 2))
+plot(Y4, X4, pch = 16, cex = 0.4, col = rgb(0, 0, 1, 0.3),
+     xlab = "Y4 (study hours)", ylab = "X4 (exam score)", main = "Scatterplot")
+
+dens2d <- kde2d(Y4, X4, n = 60)
+contour(dens2d, xlab = "Y4 (study hours)", ylab = "X4 (exam score)",
+        main = "Joint density estimate")
+par(mfrow = c(1, 1))
+```
+
+The scatterplot shows a clear positive relationship, and the contour plot has tilted elliptical shapes, which is typical of a bivariate normal distribution with positive correlation.
+
+## 6c. Empirical conditional distribution of X given Y
+
+To approximate the conditional distribution of $X_4$ given $Y_4 = y$, I take a narrow slice around $y$ (since for a continuous variable $P(Y = y) = 0$). I used two slices: $Y_4$ close to 4 hours (between 3.5 and 4.5) and $Y_4$ close to 8 hours (between 7.5 and 8.5).
+
+```{r p4-cond}
+slice_low  <- X4[Y4 >= 3.5 & Y4 <= 4.5]
+slice_high <- X4[Y4 >= 7.5 & Y4 <= 8.5]
+
+kable(data.frame(
+  Condition = c("All data (marginal)", "Y4 near 4 hours", "Y4 near 8 hours"),
+  n = c(length(X4), length(slice_low), length(slice_high)),
+  Mean_X = c(mean(X4), mean(slice_low), mean(slice_high)),
+  SD_X = c(sd(X4), sd(slice_low), sd(slice_high))
+), digits = 3, caption = "Table 12. Summary of X4 overall and conditional on Y4 slices.")
+```
+
+```{r p4-condplot, fig.cap="Figure 6. Empirical conditional densities of X4 given Y4 near 4 and near 8, compared with the marginal density of X4. Dashed lines are the theoretical conditional normal densities."}
+d_all  <- density(X4)
+d_low  <- density(slice_low)
+d_high <- density(slice_high)
+
+plot(d_all, lwd = 2, col = "gray40", xlim = c(20, 95),
+     ylim = c(0, max(d_all$y, d_low$y, d_high$y) * 1.1),
+     main = "Conditional densities of X4 given Y4", xlab = "X4 (exam score)")
+lines(d_low,  lwd = 2, col = "salmon")
+lines(d_high, lwd = 2, col = "steelblue")
+
+# theoretical conditional densities: X | Y = y ~ N(55 + 4(y - 6), 6^2)
+curve(dnorm(x, 55 + 4 * (4 - 6), 6), add = TRUE, col = "salmon", lty = 2)
+curve(dnorm(x, 55 + 4 * (8 - 6), 6), add = TRUE, col = "steelblue", lty = 2)
+
+legend("topright", cex = 0.8, lwd = 2,
+       col = c("gray40", "salmon", "steelblue"),
+       legend = c("Marginal of X4", "X4 | Y4 near 4", "X4 | Y4 near 8"))
+```
+
+## 6d. Interpretation
+
+Conditioning on $Y_4$ changes the distribution of $X_4$ in two ways:
+
+* **The center moves.** For students who study about 4 hours, the mean exam score is about `r round(mean(slice_low), 1)`, and for students who study about 8 hours, it is about `r round(mean(slice_high), 1)`. The theory says the conditional means are $55 + 4(4-6) = 47$ and $55 + 4(8-6) = 63$, so the simulation agrees.
+* **The spread gets smaller.** The marginal standard deviation of $X_4$ is about `r round(sd(X4), 1)`, but the conditional standard deviations are only about `r round(sd(slice_low), 1)` and `r round(sd(slice_high), 1)` (theory: 6). Knowing the study hours explains part of the variation in exam scores, so there is less uncertainty left.
+
+This relates to the conditional density formula
+
+$$f_{X|Y}(x|y) = \frac{f_{X,Y}(x,y)}{f_Y(y)}.$$
+
+Taking the slice $Y_4 \approx y$ in the joint density plot (Figure 5) is like cutting the joint density $f_{X,Y}(x,y)$ at a fixed $y$. That slice is not a proper density by itself because its area is not 1, so we divide by $f_Y(y)$ (the marginal density at that $y$) to rescale it. The density curves in Figure 6 are the rescaled slices. Since $f_{X|Y}(x|y)$ depends on $y$, $X_4$ and $Y_4$ are not independent. If they were independent, then $f_{X|Y}(x|y) = f_X(x)$ and all the curves in Figure 6 would lie on top of the marginal curve.
+
+# 7. Conclusion
+
+In this assessment I used simulated data to study independence and conditional distributions.
+
+1. **Independence (Part 1).** The coin heads count and the die roll were generated independently, and the joint pmf was approximately equal to the product of the marginals (small differences due to sampling), so the factorization criterion $f_{X,Y}(x,y) = f_X(x)f_Y(y)$ was supported.
+2. **Sums (Part 2).** For independent $X$ and $Y$, the simulated mean and variance of $S = X + Y$ matched $E(X)+E(Y) = 5$ and $Var(X)+Var(Y) = 7$.
+3. **Discrete conditional (Part 3).** The distribution of quiz band changed noticeably with study level, so the variables are dependent. Conditioning on $Y$ shifted the pmf of $X$.
+4. **Continuous conditional (Part 4).** Conditioning on study hours shifted the mean of exam scores and reduced their spread, matching the theoretical conditional normal distribution $N(55 + 4(y-6), 6^2)$.
+
+One limitation is that the data are simulated, so the results depend on the models I chose and on the random seed. With a real dataset the relationships would be less clean. Still, simulation was useful because I could check my results against the exact theory.
+
+# 8. References
+
+No real-world datasets or external sources were used. All data were simulated in R.
